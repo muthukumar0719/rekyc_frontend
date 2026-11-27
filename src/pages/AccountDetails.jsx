@@ -141,7 +141,10 @@ export default function AccountDetails() {
     markCompleted(activeTab);
     // Personal Details changed → the next stop is the Document step (DigiLocker
     // + e-Sign), not Bank — Bank/Nominee/DDPI are gated until that completes.
-    const next = (activeTab === 'personal' && personalGatePending) ? 'document' : NEXT_TAB[activeTab];
+    // Inactive clients: income is the only change, so after Personal the next stop is Document (submit + eSign).
+    const next = isInactive
+      ? (activeTab === 'personal' ? 'document' : null)
+      : (activeTab === 'personal' && personalGatePending) ? 'document' : NEXT_TAB[activeTab];
     if (next) setActiveTab(next);
   };
 
@@ -150,26 +153,42 @@ export default function AccountDetails() {
   // the pending Personal Details DigiLocker + e-Sign is complete. Steps are
   // NOT dimmed just because the previous step wasn't changed — every change is
   // optional, so e.g. Nominee must look normal even when Bank was skipped.
+  // Inactive accounts (CRM active_inactive = I) may only update income: Personal,
+  // plus Document for its submit + eSign. Blank status is blocked entirely.
+  const isInactive = account?.accountStatus === 'INACTIVE';
+  const isBlankStatus = !!account && !['ACTIVE', 'INACTIVE'].includes(account.accountStatus);
+  const INACTIVE_TABS = ['personal', 'document'];
+  const INACTIVE_MESSAGE =
+    'Your account is currently inactive. You can update your annual income now. ' +
+    'Other updates will be available once the change is completed.';
+
   const canAccess = useCallback(
-    (step) => !(personalGatePending && ['bank', 'nominee', 'others'].includes(step)),
-    [personalGatePending]
+    (step) => !(personalGatePending && ['bank', 'nominee', 'others'].includes(step))
+      && !(isInactive && !INACTIVE_TABS.includes(step)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [personalGatePending, isInactive]
   );
   // Left-side step navigation — the sidebar is now freely clickable, so this
   // just switches the tab directly instead of gating on canAccess(). canAccess
   // itself is unchanged and still drives the Sidebar's "locked" visual style.
   const handleSelect = (step) => {
+    if (isInactive && !INACTIVE_TABS.includes(step)) {
+      setStepError(INACTIVE_MESSAGE);
+      return;
+    }
     setActiveTab(step);
   };
 
   if (!account) return null;
 
-  const TabComponent = TAB_COMPONENTS[activeTab];
+  const shownTab = isInactive && !INACTIVE_TABS.includes(activeTab) ? 'personal' : activeTab;
+  const TabComponent = TAB_COMPONENTS[shownTab];
 
   return (
     <PageShell>
       <Topbar />
       <div className="max-w-7xl mx-auto px-4 md:px-6 py-6 flex flex-col md:flex-row gap-6">
-        <Sidebar active={activeTab} completed={completed} canAccess={canAccess} onSelect={handleSelect} />
+        <Sidebar active={shownTab} completed={completed} canAccess={canAccess} onSelect={handleSelect} />
         <div className="flex-1 min-w-0">
           <AccountHeader account={account} />
           {['AWAITING_ESIGN', 'PENDING_VERIFICATION'].includes(account.operationStatus) && (
@@ -189,7 +208,16 @@ export default function AccountDetails() {
               {stepError}
             </div>
           )}
-          {account.onlineEligible === false ? (
+          {isInactive && (
+            <div role="status" className="mb-4 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
+              {INACTIVE_MESSAGE}
+            </div>
+          )}
+          {isBlankStatus ? (
+            <div role="alert" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-4">
+              Please check with Client Care or your Relationship Manager.
+            </div>
+          ) : account.onlineEligible === false ? (
             <div role="alert" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-4">
               {`Your account is registered as ${account.categoryDesc || 'not recorded'}. Please use the Physical form. Get in touch with your Relationship Manager or the Client Care team.`}
             </div>

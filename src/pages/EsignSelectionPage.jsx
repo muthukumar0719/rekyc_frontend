@@ -279,7 +279,8 @@ export default function EsignSelectionPage() {
         // tab (Document) would auto-submit the request and lock Bank, Nominee
         // and DDPI again.
         const personalOnly = requirements.every((r) => r.form_type === 'MODIFICATION' || r.form_type === 'KRA');
-        navigate(personalOnly ? '/account?step=bank' : '/account');
+        // replace, not push: keeps this eSign page out of the history, so Back doesn't return here.
+        navigate(personalOnly ? '/account?step=bank' : '/account', { replace: true });
       }
       return;
     }
@@ -353,7 +354,7 @@ export default function EsignSelectionPage() {
 
       <div className="max-w-3xl mx-auto space-y-8 mt-2">
         <div>
-          <Button variant="link" onClick={() => navigate('/account')} className="mb-4 text-sm no-underline">
+          <Button variant="link" onClick={() => navigate('/account', { replace: true })} className="mb-4 text-sm no-underline">
             ← Back to Account Details
           </Button>
           <h1 className="text-3xl font-bold text-slate-900 tracking-tight">eSign Documents</h1>
