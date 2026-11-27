@@ -201,7 +201,8 @@ export default function EsignSelectionPage() {
       });
 
       if (res.data.signing_url) {
-        window.location.href = res.data.signing_url;
+        // replace, not href: Setu's page then replaces this eSign entry, so Back never returns to Setu or to this page.
+        window.location.replace(res.data.signing_url);
       }
     } catch (err) {
       if (err.response?.status === 409) {
@@ -415,7 +416,7 @@ export default function EsignSelectionPage() {
                   ) : IN_PROGRESS.has(req.status) ? (
                     <div className="flex items-center gap-3 w-full sm:w-auto">
                       {req.signing_url && (
-                        <Button as="a" href={req.signing_url} variant="primary" size="md" className="flex-1 sm:flex-none">
+                        <Button as="a" href={req.signing_url} onClick={(e) => { e.preventDefault(); window.location.replace(req.signing_url); }} variant="primary" size="md" className="flex-1 sm:flex-none">
                           Continue Signing <ArrowRight className="w-4 h-4" />
                         </Button>
                       )}
