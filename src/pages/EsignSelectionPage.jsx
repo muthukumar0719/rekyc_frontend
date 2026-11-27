@@ -454,7 +454,7 @@ export default function EsignSelectionPage() {
                         {signingForm === req.form_type ? (
                           <><Loader2 className="w-4 h-4 animate-spin" /> Generating...</>
                         ) : (
-                          <>{req.status === 'name_mismatch' ? 'Sign again' : 'Proceed to eSign'} <ArrowRight className="w-4 h-4" /></>
+                          <>{req.status === 'name_mismatch' ? 'Sign again' : 'Start eSign'} <ArrowRight className="w-4 h-4" /></>
                         )}
                       </Button>
                     </div>
