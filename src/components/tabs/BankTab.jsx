@@ -5,6 +5,23 @@ import { startBankEsign, deleteBankAccount, setDefaultBank } from '../../service
 import { useAuth } from '../../context/AuthContext';
 import SignaturePad from '../SignaturePad';
 
+// The default flag may arrive as a boolean, number or string ('Y'/'N',
+// 'true'/'false', '1'/'0'). `!!value` treats 'N' / 'false' as true, which made
+// every row look like the default and blocked selecting the new account.
+function isDefaultFlag(bank) {
+  const v = bank?.isDefault ?? bank?.is_default;
+  if (typeof v === 'string') return ['y', 'yes', 'true', '1'].includes(v.trim().toLowerCase());
+  return v === true || v === 1;
+}
+
+// Exactly one row flagged default: the first row from `source`. If the server
+// already flags exactly one row of that source, keep that row.
+function withSingleDefault(banks, source) {
+  const flagged = banks.filter((b) => b.source === source && isDefaultFlag(b));
+  const target = flagged.length === 1 ? flagged[0] : banks.find((b) => b.source === source);
+  return banks.map((b) => ({ ...b, isDefault: b === target }));
+}
+
 export default function BankTab({ account, onNext }) {
   const navigate = useNavigate();
   const { updateAccount } = useAuth();
@@ -22,22 +39,35 @@ export default function BankTab({ account, onNext }) {
   const [bankError, setBankError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [savingDefault, setSavingDefault] = useState(false);
+  // Source picked by the user while the request is in flight (optimistic UI).
+  const [pendingDefault, setPendingDefault] = useState(null);
   // The default can only be changed between two accounts, while the request
   // is still editable.
   const canChooseDefault = banks.length > 1 && !isLocked;
 
+  // Index of the single default row. Only one radio may be checked; if the data
+  // marks several (or none) as default, the first flagged row wins.
+  const serverDefaultIndex = banks.findIndex(isDefaultFlag);
+  const pendingIndex = pendingDefault ? banks.findIndex((b) => b.source === pendingDefault) : -1;
+  const selectedIndex = pendingIndex !== -1 ? pendingIndex : serverDefaultIndex;
+
   // Make `bank` the default; the server clears the previous default (one
   // default per client) and returns the refreshed account.
-  const handleSetDefault = async (bank) => {
-    if (bank.isDefault || savingDefault) return;
+  const handleSetDefault = async (bank, index) => {
+    if (index === selectedIndex || savingDefault || !canChooseDefault) return;
     setBankError('');
     setSavingDefault(true);
+    setPendingDefault(bank.source);
     try {
       const { data } = await setDefaultBank(account.clientId, bank.source);
-      updateAccount(data.data);
+      const updated = data?.data && Array.isArray(data.data.bank) ? data.data : account;
+      // Keep the UI consistent with the choice the server accepted, even if the
+      // returned flags use a different shape (e.g. 'Y'/'N').
+      updateAccount({ ...updated, bank: withSingleDefault(updated.bank || [], bank.source) });
     } catch (err) {
       setBankError(err.response?.data?.message || 'Could not set the default bank account.');
     } finally {
+      setPendingDefault(null);
       setSavingDefault(false);
     }
   };
@@ -162,8 +192,11 @@ export default function BankTab({ account, onNext }) {
                 <td colSpan={8} className="py-6 text-center text-slate-400">No bank accounts on file.</td>
               </tr>
             )}
-            {banks.map((b, i) => (
-              <tr key={i} className="border-b border-slate-50">
+            {banks.map((b, i) => {
+              const isSelected = i === selectedIndex;
+              const selectable = canChooseDefault && !isSelected && !savingDefault;
+              return (
+              <tr key={`${b.source}-${b.accountNumber}-${i}`} className="border-b border-slate-50">
                 <td className="py-3 pr-4">{String(i + 1).padStart(2, '0')}</td>
                 <td className="py-3 pr-4 font-medium text-slate-800">
                   {b.bankName}
@@ -173,18 +206,19 @@ export default function BankTab({ account, onNext }) {
                 <td className="py-3 pr-4">{b.ifscCode}</td>
                 <td className="py-3 pr-4">
                   <label
-                    className={`inline-flex items-center gap-2 whitespace-nowrap ${canChooseDefault && !b.isDefault ? 'cursor-pointer' : ''}`}
+                    className={`inline-flex items-center gap-2 whitespace-nowrap ${selectable ? 'cursor-pointer' : ''}`}
                   >
                     <input
                       type="radio"
                       name="defaultBank"
-                      checked={!!b.isDefault}
-                      onChange={() => handleSetDefault(b)}
+                      value={i}
+                      checked={isSelected}
+                      onChange={() => handleSetDefault(b, i)}
                       disabled={!canChooseDefault || savingDefault}
                       className="w-4 h-4 accent-brand-blue-600 disabled:opacity-60"
                     />
-                    <span className={b.isDefault ? 'font-semibold text-brand-blue-700' : 'text-slate-500'}>
-                      {b.isDefault ? 'Default' : 'Set as Default'}
+                    <span className={isSelected ? 'font-semibold text-brand-blue-700' : 'text-slate-500'}>
+                      {isSelected ? (savingDefault ? 'Saving…' : 'Default') : 'Set as Default'}
                     </span>
                   </label>
                 </td>
@@ -212,7 +246,8 @@ export default function BankTab({ account, onNext }) {
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
